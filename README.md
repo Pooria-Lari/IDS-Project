@@ -42,6 +42,7 @@ Because the data is imbalanced, **Accuracy alone is misleading**. A model that a
 
 ## 🗂️ Project Structure
 
+```
 IDS-Project/
 ├── Dataset/
 │   ├── UNSW_NB15_training-set.csv     # (used as test set — filenames are swapped!)
@@ -61,6 +62,7 @@ IDS-Project/
 ├── 02-modeling.ipynb                  # model training & evaluation
 ├── README.md
 └── .gitignore
+```
 
 > ⚠️ **Important note about the dataset:** In this repository the filenames are **swapped** relative to their usual meaning.  
 > UNSW_NB15_testing-set.csv is used as the **training** set, and UNSW_NB15_training-set.csv is used as the **test** set.  
