@@ -36,12 +36,11 @@ This is a **binary classification** problem with **imbalanced classes**:
 | Train | ~32%   | ~68%   |
 | Test  | ~45%   | ~55%   |
 
-Because the data is imbalanced, **Accuracy alone is misleading**. A model that always predicts "Normal" would achieve high accuracy but **zero Recall** on attacks. Therefore we focus on **Recall, Precision, F1, and ROC-AUC**.
+Because the classes are imbalanced, **accuracy alone is not enough**. Attack is the majority class, so a model that always predicts "Attack" would reach about 55% test accuracy and 100% recall while being useless. We therefore report precision, recall and F1 alongside accuracy, and compare ROC curves.
 
 ---
 
 ## 🗂️ Project Structure
-
 ```
 IDS-Project/
 ├── Dataset/
@@ -113,7 +112,7 @@ IDS-Project/
 - **Kolmogorov–Smirnov (KS) test** — measures how well each numeric feature separates Normal from Attack.  
   KS ∈ [0, 1]: 0 = identical distributions, 1 = perfectly separated.
 - **Spearman correlation heatmap** — identifies redundant features (e.g. dbytes ↔ dpkts with r = 0.99).
-- **Per-category KS analysis** — reveals which attack types are hard to detect (e.g. Exploits, Fuzzers).
+- **Per-category KS analysis** — compares how well each feature separates every attack type from normal traffic.
 
 ### 3. Feature Selection
 
@@ -145,7 +144,7 @@ Based on the KS and correlation analyses, the following **8 features** are selec
 | service | 13 | Service information |
 | state | 9 | Connection state |
 
-> The remaining numeric features were highly correlated with each other (e.g. dbytes ↔ dpkts r = 0.99) and would introduce multicollinearity without adding new information.
+> Features were chosen using KS scores and Spearman correlation on the training set. Some redundancy remains: `ct_state_ttl` and `dload` are strongly correlated (r = -0.94). Both are kept in this version.
 
 ### 4. Preprocessing Pipeline
 
@@ -318,52 +317,57 @@ jupyter nbconvert --to notebook --execute 02-modeling.ipynb
 
 ## 📈 Results
 
-> Results below are from the current version of the notebooks. Re-running may produce slightly different numbers depending on library versions.
+Test set: 82,332 flows. Default decision threshold.
 
-### Model comparison
+| Model | Accuracy | Precision | Recall | F1 | ROC-AUC |
+|-------|----------|-----------|--------|-----|---------|
+| Logistic Regression | 0.794 | 0.738 | **0.969** | 0.838 | 0.94 |
+| Random Forest | **0.854** | **0.817** | 0.945 | **0.877** | **0.96** |
 
-| Model | Accuracy | Precision | Recall | F1 |
-|-------|----------|-----------|--------|-----|
-| Logistic Regression | _see notebook_ | _see notebook_ | _see notebook_ | _see notebook_ |
-| Random Forest | _see notebook_ | _see notebook_ | _see notebook_ | _see notebook_ |
+Precision, recall and F1 refer to the Attack class.
 
-### Expected findings
+### Findings
 
-- **Random Forest** outperforms Logistic Regression on F1 and ROC-AUC because the problem is non-linear.
-- **sttl and ct_state_ttl** are the most important features in both models.
-- **Exploits and Fuzzers** are the hardest attack categories to detect (low KS for volume features).
-- **Worms** has very few samples (~130) and is likely to be missed (high False Negative rate).
+- **Random Forest is not better everywhere.** It has higher accuracy, precision, F1 and ROC-AUC, but Logistic Regression catches more attacks.
+- **Fuzzers show the largest gap:** Random Forest misses 1,401 of them, Logistic Regression only 21. For Exploits it is the other way round (440 vs. 1,077).
+- **False alarms are high:** Random Forest flags 9,578 of 37,000 normal flows (about 26%) as attacks.
 
-### Feature importance (Random Forest — expected)
+### Feature importance (Random Forest)
 
-| Rank | Feature | Importance |
-|------|---------|------------|
-| 1 | sttl | highest |
-| 2 | ct_state_ttl | high |
-| 3 | dload | medium |
-| 4 | rate | medium |
-| 5 | dttl | medium |
-| 6+ | proto, service, state (one-hot) | lower |
+| Feature | Importance |
+|---------|------------|
+| sttl | 0.192 |
+| ct_state_ttl | 0.160 |
+| dload | 0.156 |
+| rate | 0.154 |
+| dttl | 0.095 |
+
+---
+
+## ⚠️ Limitations
+
+- TTL-based features (`sttl`, `dttl`, `ct_state_ttl`) may reflect how the UNSW-NB15 testbed was set up rather than real attack behaviour. Results may not transfer to other networks.
+- This is an offline study on one dataset, not a deployable IDS.
+- No hyperparameter tuning or cross-validation yet.
 
 ---
 
 ## 🧠 Key Takeaways
 
-1. **Data leakage is dangerous** — dropping label, attack_cat, and id is essential.
-2. **Imbalanced data requires the right metrics** — Accuracy is misleading; use Recall, F1, ROC-AUC.
-3. **Pipelines prevent leakage** — preprocessing must be fitted only on the training set.
-4. **KS and correlation analysis guide feature selection** — 10 correlated features reduce to 5 independent signals.
-5. **sttl is a global feature** — it separates Normal from Attack for all 9 attack categories (KS 0.75–0.80).
-6. **Non-linear models are necessary** — linear feature combinations did not improve over sttl alone.
+1. Dropping `label`, `attack_cat` and `id` from the inputs avoids leakage.
+2. Fitting preprocessing inside a Pipeline keeps test data out of training.
+3. A higher F1 does not mean fewer missed attacks: per-category error analysis matters.
+4. `sttl` separates Normal from every attack category in training (KS 0.75–0.80), which is also a reason to check it for dataset artifacts.
 
 ---
 
 ## 🔭 Future Work
 
+- [ ] **Ablation without TTL-based features** to measure how much the results depend on them.
 - [ ] **Hyperparameter tuning** with GridSearchCV / RandomizedSearchCV.
 - [ ] **Advanced models**: XGBoost, LightGBM, CatBoost, Neural Networks.
 - [ ] **Class imbalance handling**: SMOTE, ADASYN, undersampling.
-- [ ] **Threshold tuning** to trade off Precision vs Recall.
+- [ ] **Threshold tuning** on a validation split to trade off precision vs. recall.
 - [ ] **Feature engineering**: non-linear interactions, ratio features.
 - [ ] **Cross-validation** for more robust evaluation.
 - [ ] **Cost-sensitive evaluation** (FN cost > FP cost).
